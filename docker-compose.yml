@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  # Aplicación objetivo vulnerable (Fase 1)
+  juice-shop:
+    image: bkimminich/juice-shop
+    container_name: juice-shop
+    ports:
+      - "3000:3000"
+    networks:
+      - lab-net
+
+  # Capa base WAF/WAAP con OWASP CRS (Fase 2)
+  waap-proxy:
+    image: owasp/modsecurity-crs:nginx
+    container_name: waap-proxy
+    environment:
+      - PARANOIA=1          # Nivel de paranoia del CRS (PL1 -> PL4)
+      - BACKEND=http://juice-shop:3000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - juice-shop
+    volumes:
+      - ./logs:/var/log/modsecurity
+    networks:
+      - lab-net
+
+networks:
+  lab-net:
+    driver: bridge
