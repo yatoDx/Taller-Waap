@@ -9,6 +9,7 @@ concatenación o normalización que haya ocurrido dentro de la app,
 incluso si el payload llegó fragmentado o codificado y evadió el
 motor de reglas perimetral (Fase 2) y el módulo de IA/ML (Fase 3).
 """
+import os
 import re
 import functools
 import logging
@@ -60,6 +61,12 @@ def build_login_query(username, password):
 app = Flask(__name__)
 
 
+@app.route("/health")
+def health():
+    # Usado por el HEALTHCHECK del Dockerfile
+    return {"status": "up"}, 200
+
+
 @app.route("/login", methods=["POST"])
 def login():
     username = request.form.get("username", "")
@@ -72,8 +79,11 @@ def login():
 
 
 if __name__ == "__main__":
-    # Ejecutar: python rasp_agent.py
+    # Ejecutar desde la raíz del repo: python app/rasp_agent.py
     # Probar con:
     #   curl -X POST http://localhost:5000/login -d "username=admin&password=x"
     #   curl -X POST http://localhost:5000/login -d "username=' OR 1=1--&password=x"
-    app.run(host="0.0.0.0", port=5000)
+    # Por defecto solo escucha en localhost (Semgrep marca 0.0.0.0 como
+    # A01 - Broken Access Control). En Docker se usa RASP_HOST=0.0.0.0
+    # para poder publicar el puerto.
+    app.run(host=os.environ.get("RASP_HOST", "127.0.0.1"), port=5000)

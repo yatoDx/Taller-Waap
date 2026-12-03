@@ -1,0 +1,69 @@
+name: devsecops-pipeline
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Mínimo privilegio (Checkov CKV2_GHA_1)
+permissions:
+  contents: read
+
+jobs:
+  security-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: SAST - Semgrep
+        run: |
+          pip install semgrep
+          semgrep scan --config=p/owasp-top-ten app/ --error
+
+      - name: SCA - pip-audit
+        run: |
+          pip install pip-audit
+          pip-audit -r app/requirements.txt
+
+      - name: Build de la imagen de la aplicacion
+        run: docker build -t taller-waap/app:${{ github.sha }} ./app
+
+      - name: Container scan - Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'taller-waap/app:${{ github.sha }}'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: IaC scan - Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          quiet: true
+
+      - name: Levantar laboratorio (Juice Shop + WAAP)
+        run: |
+          docker compose up -d
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/ || true)
+            [ "$code" = "200" ] && echo "WAAP arriba" && exit 0
+            sleep 3
+          done
+          docker compose logs
+          exit 1
+
+      - name: DAST - OWASP ZAP baseline
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: 'http://localhost:8080'
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: Despliegue de reglas WAAP (solo si todo pasa)
+        if: success()
+        run: bash scripts/deploy_waap_rules.sh

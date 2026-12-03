@@ -77,7 +77,8 @@ Get-Content logs/modsec_audit.log -Wait -Tail 20
 
 Guarda: la respuesta HTTP de ambos `curl` (status code) y el fragmento
 del log donde el CRS registra (o no) la alerta. Si ambas pasan sin
-bloqueo, sube el `PARANOIA` en `docker-compose.yml` (PL1→PL2) y repite.
+bloqueo, sube `BLOCKING_PARANOIA` en `docker-compose.yml` (PL1→PL2), recrea
+el proxy con `docker compose up -d --force-recreate waap-proxy` y repite.
 
 ---
 
@@ -183,7 +184,7 @@ Si Windows bloquea alguna DLL (mismo error que en la Fase 3), córrelo en
 Docker publicando el puerto 5000:
 
 ```powershell
-docker run -it --rm -p 5000:5000 -v "${PWD}:/work" -w /work python:3.12-slim sh -c "pip install -r app/requirements.txt && python app/rasp_agent.py"
+docker run -it --rm -p 5000:5000 -e RASP_HOST=0.0.0.0 -v "${PWD}:/work" -w /work python:3.12-slim sh -c "pip install -r app/requirements.txt && python app/rasp_agent.py"
 ```
 
 Deja esa terminal abierta (el agente queda escuchando en
