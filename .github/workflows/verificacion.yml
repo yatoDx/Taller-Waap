@@ -1,0 +1,55 @@
+name: verificacion-fases-temporal
+on:
+  push:
+    branches: [verificacion-fases]
+permissions:
+  contents: read
+jobs:
+  fases:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pandas scikit-learn joblib sqlmap -r app/requirements.txt
+      - name: Levantar laboratorio
+        run: |
+          docker compose up -d
+          docker exec waap-proxy id
+          docker exec waap-proxy env | grep MODSEC_AUDIT
+          docker exec waap-proxy ls -la /var/log/modsecurity
+          for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/)" = 200 ] && break; sleep 3; done
+      - name: Fase 2
+        run: |
+          curl -s -o /dev/null -w "SQLi -> %{http_code}\n" -G "http://localhost:8080/rest/products/search" --data-urlencode "q=' OR '1'='1"
+          curl -s -o /dev/null -w "Evasion -> %{http_code}\n" "http://localhost:8080/rest/products/search?q=%27%20OR%20%271%27%3D%271"
+          curl -s -o /dev/null -w "Normal -> %{http_code}\n" "http://localhost:8080/rest/products/search?q=apple"
+          sleep 2; ls -la logs/; head -c 600 logs/modsec_audit.log || docker logs waap-proxy 2>&1 | tail -20
+      - name: Fase 3
+        run: |
+          python scripts/generate_traffic.py --peticiones 150 --delay-min 0.2 --delay-max 1.0 --seed 7
+          python waap/ml/extract_features.py logs/access_raw.csv logs/features_normal_traffic.csv
+          python waap/ml/train_model.py
+          python waap/ml/score_request.py
+      - name: Fase 4
+        run: |
+          python app/rasp_agent.py > /tmp/rasp.out 2>&1 &
+          sleep 3
+          curl -s -o /dev/null -w "RASP benigno -> %{http_code}\n" -X POST http://localhost:5000/login -d "username=admin&password=x"
+          curl -s -o /dev/null -w "RASP SQLi -> %{http_code}\n" -X POST http://localhost:5000/login -d "username=' OR 1=1--&password=x"
+          cat logs/rasp.log
+      - name: Fase 6 y 7
+        run: |
+          python scripts/fase6_matriz.py
+          python scripts/fase7_metricas.py
+          cut -d, -f1,6,9,10,12 logs/matriz_fase6.csv
+          head -c 1500 logs/modsec_audit.log; echo
+          python scripts/fase6_matriz.py --umbral 0.05 --salida logs/matriz_umbral005.csv
+          python scripts/fase7_metricas.py --matriz logs/matriz_umbral005.csv --salida logs/m2.csv
+      - name: sqlmap
+        run: |
+          echo "=== sqlmap CON WAAP ==="
+          timeout 400 python -m sqlmap.sqlmap -u "http://localhost:8080/rest/products/search?q=test" -p q --dbms sqlite --level 3 --risk 2 --batch --random-agent 2>&1 | tail -8 || true
+          echo "=== sqlmap CON WAAP + tamper ==="
+          timeout 400 python -m sqlmap.sqlmap -u "http://localhost:8080/rest/products/search?q=test" -p q --dbms sqlite --level 3 --risk 2 --batch --random-agent --tamper=space2comment,charencode,between 2>&1 | tail -8 || true
