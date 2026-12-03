@@ -39,9 +39,13 @@ más código para esta fase, es documentación + exploración.
 
 ## Fase 2 — Motor de reglas (WAF/WAAP)
 
+**Linux / macOS (bash):**
+
 ```bash
 # Prueba de detección básica (debería bloquear -> 403)
-curl -i "http://localhost:8080/rest/products/search?q=' OR '1'='1"
+# -G + --data-urlencode codifica el payload; con espacios literales en la
+# URL curl la rechaza ("URL rejected: Malformed input to a URL function")
+curl -i -G "http://localhost:8080/rest/products/search" --data-urlencode "q=' OR '1'='1"
 
 # Prueba de evasión con codificación de caracteres
 curl -i "http://localhost:8080/rest/products/search?q=%27%20OR%20%271%27%3D%271"
@@ -49,6 +53,27 @@ curl -i "http://localhost:8080/rest/products/search?q=%27%20OR%20%271%27%3D%271"
 # Revisar el log de auditoría
 tail -f logs/modsec_audit.log
 ```
+
+**Windows (PowerShell):** en PowerShell `curl` es un alias de
+`Invoke-WebRequest`, así que hay que usar `curl.exe`; y `tail` no existe,
+se usa `Get-Content -Wait`.
+
+```powershell
+# Prueba de detección básica (debería bloquear -> 403)
+curl.exe -i -G "http://localhost:8080/rest/products/search" --data-urlencode "q=' OR '1'='1"
+
+# Prueba de evasión con codificación de caracteres
+curl.exe -i "http://localhost:8080/rest/products/search?q=%27%20OR%20%271%27%3D%271"
+
+# Revisar el log de auditoría
+Get-Content logs/modsec_audit.log -Wait -Tail 20
+```
+
+> El audit log se escribe en `logs/modsec_audit.log` (formato JSON) gracias
+> a `MODSEC_AUDIT_LOG` en `docker-compose.yml`. Si cambias esa variable,
+> recrea el contenedor con `docker compose up -d --force-recreate waap-proxy`.
+> El archivo aparece después de la primera petición que dispare una regla.
+> Alternativa sin archivo: `docker logs -f waap-proxy`.
 
 Guarda: la respuesta HTTP de ambos `curl` (status code) y el fragmento
 del log donde el CRS registra (o no) la alerta. Si ambas pasan sin
@@ -98,7 +123,7 @@ pip install flask --break-system-packages
 python app/rasp_agent.py
 ```
 
-En otra terminal:
+En otra terminal (en PowerShell usa `curl.exe` en lugar de `curl`):
 ```bash
 # Caso benigno
 curl -X POST http://localhost:5000/login -d "username=admin&password=x"

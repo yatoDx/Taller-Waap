@@ -17,6 +17,10 @@ services:
     environment:
       - PARANOIA=1          # Nivel de paranoia del CRS (PL1 -> PL4)
       - BACKEND=http://juice-shop:3000
+      # Por defecto la imagen manda el audit log a /dev/stdout; esto lo
+      # escribe en el volumen montado -> ./logs/modsec_audit.log
+      - MODSEC_AUDIT_LOG=/var/log/modsecurity/modsec_audit.log
+      - MODSEC_AUDIT_LOG_FORMAT=JSON
     ports:
       - "8080:8080"
     depends_on:
