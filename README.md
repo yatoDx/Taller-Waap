@@ -114,33 +114,128 @@ bloqueo, sube el `PARANOIA` en `docker-compose.yml` (PL1→PL2) y repite.
 Entregable: `model.pkl` + matriz con 10 peticiones (5 normales, 5
 ataque/evasión) y su score.
 
+### Windows: correr la Fase 3 dentro de Docker
+
+En Windows 11, **Smart App Control** (o una política WDAC) puede bloquear
+las DLL de pandas/numpy/scikit-learn con el error
+`ImportError: DLL load failed ... Una directiva de Control de aplicaciones
+bloqueó este archivo`. Reinstalar no lo arregla, y desactivar Smart App
+Control es irreversible sin reinstalar Windows. La salida es correr los
+scripts en un contenedor Linux (también evita problemas con Python 3.14,
+para el que no todas las librerías tienen binarios aún).
+
+Desde la raíz del repo, en PowerShell:
+
+```powershell
+docker run -it --rm -v "${PWD}:/work" -w /work python:3.12-slim bash
+```
+
+Ya dentro del contenedor:
+
+```bash
+pip install pandas scikit-learn joblib
+python waap/ml/extract_features.py logs/access_raw.csv logs/features_normal_traffic.csv
+python waap/ml/train_model.py
+python waap/ml/score_request.py
+exit
+```
+
+La carpeta del proyecto está montada en `/work`, así que
+`logs/features_normal_traffic.csv` y `waap/ml/model.pkl` quedan en tu
+disco de Windows. Por el `--rm`, cada vez que abras el contenedor hay que
+repetir el `pip install`.
+
 ---
 
 ## Fase 4 — Agente RASP
 
+Ejecuta siempre desde la **raíz del repo** (el agente escribe en
+`logs/rasp.log` con ruta relativa).
+
+**Linux / macOS:**
+
 ```bash
-pip install flask --break-system-packages
+pip install -r app/requirements.txt --break-system-packages
 python app/rasp_agent.py
 ```
 
-En otra terminal (en PowerShell usa `curl.exe` en lugar de `curl`):
-```bash
-# Caso benigno
-curl -X POST http://localhost:5000/login -d "username=admin&password=x"
+**Windows (PowerShell):**
 
-# Caso de inyección directa al backend (sin pasar por el proxy WAAP)
-curl -X POST http://localhost:5000/login -d "username=' OR 1=1--&password=x"
+```powershell
+pip install -r app/requirements.txt
+python app/rasp_agent.py
 ```
 
-Revisa `logs/rasp.log` para ver el bloqueo. Para el caso de **payload
-fragmentado**, modifica `build_login_query` temporalmente para simular
-la concatenación de dos parámetros separados que individualmente no
-disparan el CRS, y demuestra que el RASP sí los detecta al ver la
-consulta ya ensamblada.
+Si Windows bloquea alguna DLL (mismo error que en la Fase 3), córrelo en
+Docker publicando el puerto 5000:
 
-Para medir latencia con/sin RASP, comenta el decorador
-`@rasp_guard_query`, corre 20 peticiones cronometradas, descoméntalo y
-repite.
+```powershell
+docker run -it --rm -p 5000:5000 -v "${PWD}:/work" -w /work python:3.12-slim sh -c "pip install -r app/requirements.txt && python app/rasp_agent.py"
+```
+
+Deja esa terminal abierta (el agente queda escuchando en
+`http://localhost:5000`) y abre **otra** para las pruebas.
+
+**Pruebas — Linux / macOS:**
+
+```bash
+# Caso benigno (debería dar 200)
+curl -i -X POST http://localhost:5000/login -d "username=admin&password=x"
+
+# Inyección directa al backend, sin pasar por el WAAP (debería dar 403)
+curl -i -X POST http://localhost:5000/login -d "username=' OR 1=1--&password=x"
+
+# Ver el log del RASP
+tail -f logs/rasp.log
+```
+
+**Pruebas — Windows (PowerShell):**
+
+```powershell
+# Caso benigno (debería dar 200)
+curl.exe -i -X POST http://localhost:5000/login -d "username=admin&password=x"
+
+# Inyección directa al backend, sin pasar por el WAAP (debería dar 403)
+curl.exe -i -X POST http://localhost:5000/login -d "username=' OR 1=1--&password=x"
+
+# Ver el log del RASP
+Get-Content logs/rasp.log -Wait -Tail 20
+```
+
+En `logs/rasp.log` verás `Consulta permitida en X ms` para el caso
+benigno y `RASP: consulta SQL bloqueada en tiempo de ejecucion` para la
+inyección.
+
+Para el caso de **payload fragmentado**, modifica `build_login_query`
+temporalmente para simular la concatenación de dos parámetros separados
+que individualmente no disparan el CRS, y demuestra que el RASP sí los
+detecta al ver la consulta ya ensamblada.
+
+### Latencia con / sin RASP
+
+Comenta el decorador `@rasp_guard_query` en `app/rasp_agent.py`,
+reinicia el agente y corre 20 peticiones cronometradas; luego
+descoméntalo, reinicia y repite. Compara los promedios.
+
+**Linux / macOS:**
+
+```bash
+for i in $(seq 1 20); do
+  curl -s -o /dev/null -w "%{time_total}\n" -X POST http://localhost:5000/login -d "username=admin&password=x"
+done | awk '{s+=$1} END {printf "Promedio: %.2f ms\n", s/NR*1000}'
+```
+
+**Windows (PowerShell):**
+
+```powershell
+$t = 1..20 | ForEach-Object {
+  [double](curl.exe -s -o NUL -w "%{time_total}" -X POST http://localhost:5000/login -d "username=admin&password=x")
+}
+"Promedio: {0:N2} ms" -f (($t | Measure-Object -Average).Average * 1000)
+```
+
+El tiempo que mide la propia consulta (sin red) también queda en
+`logs/rasp.log` en cada `Consulta permitida en X ms`.
 
 ---
 
