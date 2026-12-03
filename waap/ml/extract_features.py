@@ -35,8 +35,10 @@ def requests_per_minute(df: pd.DataFrame) -> pd.Series:
     df = df.copy()
     df["timestamp"] = pd.to_datetime(df["timestamp"])
     df["minute_bucket"] = df["timestamp"].dt.floor("min")
-    counts = df.groupby(["ip", "minute_bucket"]).transform("size")
-    return counts.iloc[:, 0] if hasattr(counts, "iloc") else counts
+    # Se agrupa una sola columna para obtener siempre una Series (en
+    # pandas >= 2, transform("size") sobre el DataFrame ya devuelve una
+    # Series y el antiguo counts.iloc[:, 0] fallaba con "Too many indexers").
+    return df.groupby(["ip", "minute_bucket"])["ip"].transform("size")
 
 
 def extract(request_row: dict) -> dict:
@@ -54,7 +56,9 @@ def extract(request_row: dict) -> dict:
 
 
 def build_feature_dataset(input_csv: str, output_csv: str) -> None:
-    df = pd.read_csv(input_csv)
+    # keep_default_na=False: un body vacío se lee como "" y no como NaN
+    # (si no, str(NaN) = "nan" y todos los GET quedaban con body_length=3).
+    df = pd.read_csv(input_csv, keep_default_na=False)
 
     if "timestamp" in df.columns and "ip" in df.columns:
         df["req_per_minute"] = requests_per_minute(df)

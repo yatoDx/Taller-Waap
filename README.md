@@ -90,6 +90,19 @@ bloqueo, sube el `PARANOIA` en `docker-compose.yml` (PL1→PL2) y repite.
    navegador exportando el HAR y convirtiéndolo, o con un script que
    loguee tus propias peticiones curl/Selenium.)
 
+   El repo trae `scripts/generate_traffic.py`, que simula esa navegación
+   (búsquedas, catálogo, reseñas, logins fallidos) a través del proxy
+   WAAP con pausas aleatorias, y escribe el CSV con las columnas
+   correctas. Solo usa la librería estándar de Python:
+   ```bash
+   # con docker compose arriba; ~300 peticiones, unos 9 minutos
+   python scripts/generate_traffic.py
+   # más corto / más largo
+   python scripts/generate_traffic.py --peticiones 150
+   ```
+   Si alguna petición normal recibe `403`, el script lo avisa: son
+   **falsos positivos del CRS** y sirven como evidencia para el informe.
+
 2. Extrae características:
    ```bash
    pip install pandas scikit-learn joblib --break-system-packages
