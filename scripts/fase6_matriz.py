@@ -5,7 +5,7 @@ Envía un conjunto fijo de peticiones NORMALES y de ATAQUE/EVASIÓN y
 registra, para cada una, si la detecta cada capa:
 
   - directo : Juice Shop sin protección (:3000)  -> solo referencia
-  - crs     : motor de reglas OWASP CRS (:8080)   -> bloqueo = 403 de nginx
+  - crs     : proxy WAAP con OWASP CRS (:8080)    -> bloqueo = 403/400 de nginx
   - ml      : modelo IsolationForest de la Fase 3 -> score < umbral
   - rasp    : agente RASP de la Fase 4 (:5000)     -> 403 (solo payloads SQL)
 
@@ -193,8 +193,10 @@ def main():
         st_dir, _, _ = http(args.directo, met, path, body, cid)
         st_waf, txt_waf, lat_waf = http(args.waap, met, path, body, cid)
         # 403 con la página de nginx = bloqueo del WAAP (Juice Shop también
-        # devuelve 403 en /ftp, por eso no basta con el código)
-        crs = st_waf == 403 and "<center>nginx" in txt_waf.lower()
+        # devuelve 403 en /ftp, por eso no basta con el código). Un 400 de
+        # nginx (ruta inválida tras normalizar, p. ej. ../ codificado)
+        # también es un bloqueo en el proxy, antes de llegar al CRS.
+        crs = st_waf in (400, 403) and "<center>nginx" in txt_waf.lower()
 
         score = ml = None
         if puntuar is not None:

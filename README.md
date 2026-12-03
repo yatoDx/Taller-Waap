@@ -17,8 +17,9 @@ docker compose up -d
 docker compose ps
 ```
 
-Evidencia a guardar: captura de `docker compose ps` con ambos
-contenedores `Up`, y acceso a `http://localhost:8080` mostrando Juice
+Evidencia a guardar: captura de `docker compose ps` con `juice-shop` y
+`waap-proxy` en `Up` (`logs-permisos` aparece como terminado: solo
+ajusta permisos de `logs/` al arrancar; se ve con `docker compose ps -a`), y acceso a `http://localhost:8080` mostrando Juice
 Shop a través del proxy WAAP.
 
 ---
@@ -70,7 +71,9 @@ Get-Content logs/modsec_audit.log -Wait -Tail 20
 ```
 
 > El audit log se escribe en `logs/modsec_audit.log` (formato JSON) gracias
-> a `MODSEC_AUDIT_LOG` en `docker-compose.yml`. Si cambias esa variable,
+> a `MODSEC_AUDIT_LOG` en `docker-compose.yml`. El servicio `logs-permisos`
+> da permisos de escritura a `logs/`, porque el proxy corre como usuario sin
+> privilegios y sin eso no puede crear el archivo. Si cambias esa variable,
 > recrea el contenedor con `docker compose up -d --force-recreate waap-proxy`.
 > El archivo aparece después de la primera petición que dispare una regla.
 > Alternativa sin archivo: `docker logs -f waap-proxy`.
@@ -376,6 +379,9 @@ docker run --rm -v "${PWD}:/work" -w /work python:3.12-slim sh -c "pip install -
 ```
 
 Notas para el informe:
+- En la columna CRS cuenta como bloqueo un `403` o un `400` con la página
+  de error de nginx. El `400` aparece cuando nginx rechaza la ruta al
+  normalizarla (p. ej. `..%2F` en A10), antes de que el CRS la evalúe.
 - El RASP de la Fase 4 solo protege la construcción de consultas SQL, así
   que en XSS y traversal siempre aparece como "No".
 - Cada petición lleva la cabecera `X-Taller-Id` (N01…A12), y con ella se

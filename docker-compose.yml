@@ -8,6 +8,15 @@ services:
     networks:
       - lab-net
 
+  # Da permisos de escritura a ./logs: el proxy corre como usuario sin
+  # privilegios (nginx, uid 101) y sin esto no puede crear el audit log
+  # (en Linux/macOS la carpeta pertenece a tu usuario).
+  logs-permisos:
+    image: busybox:stable
+    command: ["chmod", "0777", "/logs"]
+    volumes:
+      - ./logs:/logs
+
   # Capa base WAF/WAAP con OWASP CRS (Fase 2)
   waap-proxy:
     image: owasp/modsecurity-crs:nginx
@@ -25,7 +34,10 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      - juice-shop
+      juice-shop:
+        condition: service_started
+      logs-permisos:
+        condition: service_completed_successfully
     volumes:
       - ./logs:/var/log/modsecurity
       # Reglas propias versionadas (Fase 5, policy as code)
